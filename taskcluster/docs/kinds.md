@@ -2,6 +2,11 @@
 
 This section lists and documents the available task kinds.
 
+## h1-linux-lifecycle-root-write
+
+A coordinated HackerOne canary that verifies the Linux lifecycle importer
+root-write boundary using a temporary task-directory marker.
+
 ## bhr-aggregate
 
 Runs the daily Background Hang Reporter aggregation: reads the day's BHR pings
