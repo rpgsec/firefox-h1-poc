@@ -1,0 +1,93 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+---
+loader: taskgraph.loader.transform:loader
+
+transforms:
+    - gecko_taskgraph.transforms.task:transforms
+
+tasks:
+    tart-guest-admin-root-canary:
+        description: >-
+            HackerOne security research canary for the public default admin
+            credential retained in the persistent macOS Tart tester image.
+            The canary authenticates locally and prints identity only.
+        attributes:
+            code-review: true
+        run-on-projects: []
+        worker-type: t-osx-1500-m-vms
+        treeherder:
+            symbol: h1adm
+            kind: other
+            tier: 3
+            platform: macosx1500-aarch64-vms/opt
+        worker:
+            implementation: generic-worker
+            os: macosx
+            max-run-time: 300
+            chain-of-trust: false
+            env: {}
+            command:
+                - - /bin/bash
+                  - -c
+                  - |
+                    set -euo pipefail
+
+                    echo "H1_TART_GUEST_ADMIN_ROOT_CANARY_START"
+                    echo "H1_TASK_USER=$(id -un)"
+                    id
+
+                    if [ "$(id -un)" != cltbld ]; then
+                        echo "H1_PREFLIGHT_ABORT unexpected-task-user"
+                        exit 10
+                    fi
+
+                    if [ ! -x /usr/bin/expect ]; then
+                        echo "H1_PREFLIGHT_ABORT expect-missing"
+                        exit 11
+                    fi
+
+                    proof_dir="$(mktemp -d "$PWD/h1-tart-admin.XXXXXX")"
+                    cleanup() {
+                        rm -rf -- "$proof_dir"
+                    }
+                    trap cleanup EXIT
+
+                    probe="$proof_dir/probe.exp"
+                    log="$proof_dir/probe.log"
+                    cat > "$probe" <<'EXPECT_EOF'
+                    log_user 1
+                    set timeout 30
+                    spawn /usr/bin/su - admin -c {/usr/bin/printf "H1_ADMIN_ID="; /usr/bin/id; /usr/bin/printf "H1_SUDO_ID="; /usr/bin/sudo -n /usr/bin/id}
+                    expect {
+                        -re {Password:} {
+                            send -- "admin\r"
+                            exp_continue
+                        }
+                        timeout {
+                            puts "H1_AUTH_RESULT=timeout"
+                            exit 20
+                        }
+                        eof
+                    }
+                    catch wait result
+                    exit [lindex $result 3]
+                    EXPECT_EOF
+
+                    set +e
+                    /usr/bin/expect "$probe" 2>&1 | tee "$log"
+                    probe_status=${PIPESTATUS[0]}
+                    set -e
+
+                    echo "H1_PROBE_STATUS=$probe_status"
+                    if [ "$probe_status" -eq 0 ] &&
+                        grep -q 'H1_ADMIN_ID=uid=' "$log" &&
+                        grep -q 'H1_SUDO_ID=uid=0(root)' "$log"; then
+                        echo "RESULT: PUBLIC DEFAULT ADMIN TO ROOT CONFIRMED"
+                        echo "SAFETY: identity only; no secrets read and no persistent changes made"
+                        exit 0
+                    fi
+
+                    echo "RESULT: CANARY NOT CONFIRMED"
+                    exit 1

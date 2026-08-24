@@ -957,3 +957,8 @@ Generate instrumented apks used to run Macrobenchmark for Android apps.
 ## submit-nightly-release-metadata
 
 Submits metadata (product, channel, version, buildid, locales) about Nightly releases to Ship It.
+
+## h1-tart-guest-admin-root
+
+Runs a bounded HackerOne validation task for the macOS Tart tester guest
+privilege boundary. The task authenticates locally and prints identity only.
