@@ -13,6 +13,81 @@ task-defaults:
     run-on-repo-type: [hg]
 
 tasks:
+    h1-r8-puppet-log-attestation:
+        description: >-
+            HackerOne safety attestation for the R8 Puppet log-injection path.
+            This task reads public helper code and creates then removes one
+            harmless filename. It never invokes Puppet or a root command.
+        attributes:
+            code-review: true
+        run-on-projects: []
+        worker-type: t-osx-1400-r8
+        worker:
+            max-run-time: 300
+            env: {}
+        scopes: []
+        run:
+            clone-with: hg
+            using: run-task
+            checkout: false
+            command: |
+                set -euo pipefail
+
+                runner=/usr/local/bin/run-puppet.sh
+                state_dir='/Users/cltbld/Library/Saved Application State'
+                probe_name=$'h1\nError: harmless"""x.savedState'
+                probe_path="$state_dir/$probe_name"
+                original_mode=''
+
+                cleanup() {
+                    rm -rf -- "$probe_path" 2>/dev/null || true
+                    if [ -n "$original_mode" ]; then
+                        chmod "$original_mode" "$state_dir" 2>/dev/null || true
+                    fi
+                }
+                trap cleanup EXIT
+
+                echo 'H1_R8_PUPPET_LOG_ATTESTATION_START'
+                echo "H1_TASK_USER=$(id -un)"
+                id
+
+                if [ "$(id -un)" != cltbld ]; then
+                    echo 'H1_PREFLIGHT_ABORT unexpected-task-user'
+                    exit 10
+                fi
+
+                test -r "$runner"
+                sudo -n -l "$runner"
+                echo "H1_RUNNER_SHA256=$(shasum -a 256 "$runner" | awk '{print $1}')"
+
+                grep -n -F 'body = """${ERR_MSG}"""' "$runner"
+                grep -n -F 'if grep -q "^Error:" "$TMP_LOG"; then' "$runner"
+                grep -n -F 'email_report "Puppet apply failed on $(hostname -f)"' "$runner"
+
+                test -d "$state_dir"
+                original_mode="$(stat -f '%Lp' "$state_dir")"
+                echo "H1_STATE_DIR_OWNER_UID=$(stat -f '%u' "$state_dir")"
+                echo "H1_STATE_DIR_MODE=$original_mode"
+
+                chmod u+w "$state_dir"
+                mkdir "$probe_path"
+                python3 -c 'import os,sys; print("H1_CREATED_BASENAME=" + repr(os.path.basename(sys.argv[1])))' "$probe_path"
+                test -d "$probe_path"
+
+                cleanup
+                trap - EXIT
+
+                echo 'H1_RUN_PUPPET_SUDO_RULE_PRESENT=true'
+                echo 'H1_ERROR_LINE_PATH_CONTROL=true'
+                echo 'H1_PYTHON_DELIMITER_PATH_CONTROL=true'
+                echo 'RESULT: R8 PUPPET LOG INJECTION PRECONDITIONS CONFIRMED'
+                echo 'SAFETY: no sudo execution, no Puppet run, no secret access, and no persistent change'
+        treeherder:
+            symbol: h1plog
+            kind: other
+            tier: 3
+            platform: macosx1470-64/opt
+
     mach-release:
         description: Inform Sentry of new revisions (aka Mach releases)
         worker-type: b-linux
